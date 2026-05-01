@@ -1,0 +1,1310 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>AI Health Analyzer & OPD Recommendation</title>
+    
+    <!-- Fonts & Icons -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    
+    <!-- jsPDF for Report Generation -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+
+    <style>
+        :root {
+            /* Theme Colors: Blue & White */
+            --primary: #1d4ed8;       /* Blue 700 */
+            --primary-light: #eff6ff; /* Blue 50 */
+            --primary-hover: #1e40af; /* Blue 800 */
+            --secondary: #ffffff;
+            --background: #f8fafc;    /* Slate 50 */
+            --surface: #ffffff;
+            
+            /* Text Colors */
+            --text-main: #0f172a;     /* Slate 900 */
+            --text-muted: #64748b;    /* Slate 500 */
+            
+            /* Status Colors */
+            --success: #22c55e;
+            --success-light: #dcfce7;
+            --warning: #f59e0b;
+            --warning-light: #fef3c7;
+            --danger: #ef4444;
+            --danger-light: #fee2e2;
+            
+            /* UI Elements */
+            --border: #e2e8f0;
+            --radius-sm: 0.375rem;
+            --radius-md: 0.5rem;
+            --radius-lg: 1rem;
+            --shadow-sm: 0 1px 2px 0 rgb(0 0 0 / 0.05);
+            --shadow-md: 0 4px 6px -1px rgb(0 0 0 / 0.1), 0 2px 4px -2px rgb(0 0 0 / 0.1);
+            --shadow-lg: 0 10px 15px -3px rgb(0 0 0 / 0.1), 0 4px 6px -4px rgb(0 0 0 / 0.1);
+            
+            /* Transitions */
+            --transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+        }
+
+        /* Reset & Base Styles */
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+            font-family: 'Inter', sans-serif;
+        }
+
+        body {
+            background-color: var(--background);
+            color: var(--text-main);
+            line-height: 1.5;
+            -webkit-font-smoothing: antialiased;
+            min-height: 100vh;
+            display: flex;
+            flex-direction: column;
+        }
+
+        /* Layout */
+        .header {
+            background: var(--surface);
+            padding: 1rem 2rem;
+            box-shadow: var(--shadow-sm);
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            position: sticky;
+            top: 0;
+            z-index: 50;
+        }
+
+        .logo {
+            display: flex;
+            align-items: center;
+            gap: 0.75rem;
+            font-weight: 700;
+            font-size: 1.25rem;
+            color: var(--primary);
+        }
+
+        .logo i {
+            font-size: 1.5rem;
+        }
+
+        .main-container {
+            flex: 1;
+            width: 100%;
+            max-width: 1000px;
+            margin: 0 auto;
+            padding: 2rem 1rem;
+            display: flex;
+            flex-direction: column;
+        }
+
+        /* Views System */
+        .view {
+            display: none;
+            opacity: 0;
+            transform: translateY(10px);
+            animation: fadeIn 0.4s forwards;
+        }
+
+        .view.active {
+            display: block;
+        }
+
+        @keyframes fadeIn {
+            to {
+                opacity: 1;
+                transform: translateY(0);
+            }
+        }
+
+        /* Progress Bar */
+        .progress-wrapper {
+            display: none; /* Hidden on login */
+            margin-bottom: 2.5rem;
+            padding: 0 1rem;
+        }
+
+        .progress-wrapper.active {
+            display: block;
+        }
+
+        .progress-steps {
+            display: flex;
+            justify-content: space-between;
+            position: relative;
+        }
+
+        .progress-steps::before {
+            content: '';
+            position: absolute;
+            top: 50%;
+            left: 0;
+            transform: translateY(-50%);
+            width: 100%;
+            height: 4px;
+            background: var(--border);
+            z-index: 1;
+            border-radius: 2px;
+        }
+
+        .progress-line {
+            position: absolute;
+            top: 50%;
+            left: 0;
+            transform: translateY(-50%);
+            height: 4px;
+            background: var(--primary);
+            z-index: 2;
+            transition: var(--transition);
+            width: 0%;
+            border-radius: 2px;
+        }
+
+        .step-indicator {
+            position: relative;
+            z-index: 3;
+            width: 36px;
+            height: 36px;
+            background: var(--surface);
+            border: 4px solid var(--border);
+            border-radius: 50%;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-weight: 600;
+            font-size: 0.875rem;
+            color: var(--text-muted);
+            transition: var(--transition);
+        }
+
+        .step-indicator.completed {
+            background: var(--primary);
+            border-color: var(--primary);
+            color: var(--secondary);
+        }
+
+        .step-indicator.active {
+            border-color: var(--primary);
+            color: var(--primary);
+        }
+        
+        .step-label {
+            position: absolute;
+            top: 45px;
+            font-size: 0.75rem;
+            font-weight: 500;
+            color: var(--text-muted);
+            white-space: nowrap;
+            text-align: center;
+        }
+
+        .step-indicator.active .step-label {
+            color: var(--primary);
+            font-weight: 600;
+        }
+
+        /* Cards & Containers */
+        .card {
+            background: var(--surface);
+            border-radius: var(--radius-lg);
+            box-shadow: var(--shadow-md);
+            padding: 2rem;
+            margin-bottom: 1.5rem;
+        }
+
+        .card-header {
+            margin-bottom: 1.5rem;
+            text-align: center;
+        }
+
+        .card-title {
+            font-size: 1.5rem;
+            font-weight: 700;
+            color: var(--text-main);
+            margin-bottom: 0.5rem;
+        }
+
+        .card-subtitle {
+            color: var(--text-muted);
+            font-size: 0.875rem;
+        }
+
+        /* Forms & Inputs */
+        .form-group {
+            margin-bottom: 1.25rem;
+        }
+
+        .form-label {
+            display: block;
+            font-size: 0.875rem;
+            font-weight: 500;
+            color: var(--text-main);
+            margin-bottom: 0.5rem;
+        }
+
+        .form-control {
+            width: 100%;
+            padding: 0.75rem 1rem;
+            font-size: 1rem;
+            border: 1px solid var(--border);
+            border-radius: var(--radius-md);
+            background-color: var(--surface);
+            color: var(--text-main);
+            transition: var(--transition);
+            outline: none;
+        }
+
+        .form-control:focus {
+            border-color: var(--primary);
+            box-shadow: 0 0 0 3px var(--primary-light);
+        }
+
+        textarea.form-control {
+            resize: vertical;
+            min-height: 100px;
+        }
+
+        .grid-2 {
+            display: grid;
+            grid-template-columns: repeat(2, 1fr);
+            gap: 1.5rem;
+        }
+
+        /* Buttons */
+        .btn {
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            gap: 0.5rem;
+            padding: 0.75rem 1.5rem;
+            font-size: 1rem;
+            font-weight: 500;
+            border-radius: var(--radius-md);
+            border: none;
+            cursor: pointer;
+            transition: var(--transition);
+            outline: none;
+        }
+
+        .btn-primary {
+            background-color: var(--primary);
+            color: var(--secondary);
+            box-shadow: var(--shadow-sm);
+        }
+
+        .btn-primary:hover {
+            background-color: var(--primary-hover);
+            box-shadow: var(--shadow-md);
+            transform: translateY(-1px);
+        }
+
+        .btn-outline {
+            background-color: transparent;
+            color: var(--primary);
+            border: 1px solid var(--primary);
+        }
+
+        .btn-outline:hover {
+            background-color: var(--primary-light);
+        }
+
+        .btn-block {
+            width: 100%;
+        }
+
+        /* Login Step Styles */
+        .login-card {
+            max-width: 400px;
+            margin: 2rem auto;
+        }
+
+        .auth-links {
+            display: flex;
+            justify-content: space-between;
+            margin-top: 1rem;
+            font-size: 0.875rem;
+        }
+
+        .auth-links a {
+            color: var(--primary);
+            text-decoration: none;
+            font-weight: 500;
+        }
+
+        .auth-links a:hover {
+            text-decoration: underline;
+        }
+
+        /* Symptom Selection Step */
+        .search-box {
+            position: relative;
+            margin-bottom: 2rem;
+        }
+
+        .search-box i {
+            position: absolute;
+            left: 1rem;
+            top: 50%;
+            transform: translateY(-50%);
+            color: var(--text-muted);
+        }
+
+        .search-box .form-control {
+            padding-left: 2.5rem;
+        }
+
+        .category-section {
+            margin-bottom: 1.5rem;
+        }
+
+        .category-title {
+            font-size: 1rem;
+            font-weight: 600;
+            color: var(--text-main);
+            margin-bottom: 0.75rem;
+            display: flex;
+            align-items: center;
+            gap: 0.5rem;
+        }
+
+        .chips-container {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 0.5rem;
+        }
+
+        .chip {
+            padding: 0.5rem 1rem;
+            background-color: var(--background);
+            border: 1px solid var(--border);
+            border-radius: 9999px;
+            font-size: 0.875rem;
+            color: var(--text-main);
+            cursor: pointer;
+            user-select: none;
+            transition: var(--transition);
+            display: inline-flex;
+            align-items: center;
+            gap: 0.5rem;
+        }
+
+        .chip:hover {
+            background-color: var(--primary-light);
+            border-color: var(--primary-light);
+        }
+
+        .chip.selected {
+            background-color: var(--primary);
+            color: var(--secondary);
+            border-color: var(--primary);
+        }
+
+        /* Result Step Styles */
+        .result-header {
+            text-align: center;
+            margin-bottom: 2rem;
+        }
+
+        .risk-meter-container {
+            display: flex;
+            justify-content: center;
+            margin-bottom: 2rem;
+        }
+
+        .risk-meter {
+            width: 150px;
+            height: 150px;
+            border-radius: 50%;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            flex-direction: column;
+            position: relative;
+        }
+
+        /* Conic gradient set via JS based on risk score */
+        .risk-meter::after {
+            content: '';
+            position: absolute;
+            width: 130px;
+            height: 130px;
+            background: var(--surface);
+            border-radius: 50%;
+        }
+
+        .risk-value {
+            position: relative;
+            z-index: 10;
+            font-size: 2.5rem;
+            font-weight: 700;
+            line-height: 1;
+        }
+
+        .risk-label {
+            position: relative;
+            z-index: 10;
+            font-size: 0.875rem;
+            font-weight: 500;
+            margin-top: 0.25rem;
+        }
+
+        .badge {
+            display: inline-block;
+            padding: 0.25rem 0.75rem;
+            border-radius: 9999px;
+            font-size: 0.875rem;
+            font-weight: 600;
+            text-transform: uppercase;
+        }
+
+        .badge-low { background: var(--success-light); color: var(--success); }
+        .badge-moderate { background: var(--warning-light); color: var(--warning); }
+        .badge-high { background: var(--danger-light); color: var(--danger); }
+
+        .precautions-list {
+            list-style: none;
+            padding: 0;
+            margin-top: 1rem;
+        }
+
+        .precautions-list li {
+            padding: 0.75rem 1rem;
+            background: var(--background);
+            border-radius: var(--radius-md);
+            margin-bottom: 0.5rem;
+            display: flex;
+            align-items: center;
+            gap: 0.75rem;
+        }
+
+        .precautions-list li i {
+            color: var(--primary);
+        }
+
+        /* OPD Recommendation Styles */
+        .doctor-card {
+            display: flex;
+            align-items: flex-start;
+            gap: 1.5rem;
+            padding: 1.5rem;
+            background: var(--primary-light);
+            border-radius: var(--radius-md);
+            border: 1px solid rgba(29, 78, 216, 0.1);
+            margin-bottom: 1.5rem;
+        }
+
+        .doctor-avatar {
+            width: 80px;
+            height: 80px;
+            border-radius: 50%;
+            background: var(--primary);
+            color: var(--secondary);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 2.5rem;
+            flex-shrink: 0;
+        }
+
+        .doctor-info h3 {
+            font-size: 1.25rem;
+            color: var(--primary);
+            margin-bottom: 0.25rem;
+        }
+
+        .doctor-info p {
+            color: var(--text-muted);
+            font-size: 0.875rem;
+            margin-bottom: 0.75rem;
+        }
+
+        .steps-guide {
+            border-left: 2px solid var(--border);
+            padding-left: 1.5rem;
+            margin-left: 0.5rem;
+        }
+
+        .step-item {
+            position: relative;
+            margin-bottom: 1.5rem;
+        }
+
+        .step-item::before {
+            content: '';
+            position: absolute;
+            left: -1.5rem;
+            top: 0.25rem;
+            width: 12px;
+            height: 12px;
+            border-radius: 50%;
+            background: var(--primary);
+            transform: translateX(-50%);
+        }
+
+        .step-item h4 {
+            font-size: 1rem;
+            margin-bottom: 0.25rem;
+        }
+
+        .step-item p {
+            font-size: 0.875rem;
+            color: var(--text-muted);
+        }
+
+        /* Report Summary Styles */
+        .summary-grid {
+            display: grid;
+            grid-template-columns: 1fr;
+            gap: 1rem;
+            margin-bottom: 2rem;
+        }
+
+        .summary-item {
+            display: flex;
+            justify-content: space-between;
+            padding: 1rem;
+            border-bottom: 1px solid var(--border);
+        }
+
+        .summary-item:last-child {
+            border-bottom: none;
+        }
+
+        .summary-label {
+            font-weight: 500;
+            color: var(--text-muted);
+        }
+
+        .summary-value {
+            font-weight: 600;
+            text-align: right;
+            max-width: 60%;
+        }
+
+        .action-buttons {
+            display: flex;
+            gap: 1rem;
+            justify-content: center;
+            margin-top: 2rem;
+        }
+
+        /* Loading Overlay */
+        .loader-overlay {
+            position: fixed;
+            top: 0; left: 0; right: 0; bottom: 0;
+            background: rgba(255, 255, 255, 0.9);
+            display: none;
+            justify-content: center;
+            align-items: center;
+            flex-direction: column;
+            z-index: 100;
+        }
+
+        .loader-overlay.active {
+            display: flex;
+        }
+
+        .spinner {
+            width: 50px;
+            height: 50px;
+            border: 4px solid var(--border);
+            border-top-color: var(--primary);
+            border-radius: 50%;
+            animation: spin 1s linear infinite;
+            margin-bottom: 1rem;
+        }
+
+        @keyframes spin {
+            100% { transform: rotate(360deg); }
+        }
+
+        /* Responsive */
+        @media (max-width: 768px) {
+            .grid-2 {
+                grid-template-columns: 1fr;
+            }
+            .step-label {
+                display: none;
+            }
+            .doctor-card {
+                flex-direction: column;
+                align-items: center;
+                text-align: center;
+            }
+            .action-buttons {
+                flex-direction: column;
+            }
+        }
+    </style>
+</head>
+<body>
+
+    <!-- Header -->
+    <header class="header">
+        <div class="logo">
+
+            <i class="fa-solid fa-notes-medical"></i>curaAI
+        </div>
+        <div id="user-profile" style="display: none; align-items: center; gap: 0.5rem; color: var(--text-muted);">
+            <i class="fa-solid fa-user-circle" style="font-size: 1.25rem;"></i>
+            <span id="header-username">User</span>
+        </div>
+    </header>
+
+    <div class="main-container">
+        
+        <!-- Progress Bar -->
+        <div class="progress-wrapper" id="progress-container">
+            <div class="progress-steps">
+                <div class="progress-line" id="progress-line"></div>
+                <div class="step-indicator active" data-step="1">
+                    <i class="fa-solid fa-user"></i>
+                    <span class="step-label">Personal Info</span>
+                </div>
+                <div class="step-indicator" data-step="2">
+                    <i class="fa-solid fa-head-side-cough"></i>
+                    <span class="step-label">Symptoms</span>
+                </div>
+                <div class="step-indicator" data-step="3">
+                    <i class="fa-solid fa-stethoscope"></i>
+                    <span class="step-label">Result</span>
+                </div>
+                <div class="step-indicator" data-step="4">
+                    <i class="fa-solid fa-hospital-user"></i>
+                    <span class="step-label">OPD</span>
+                </div>
+                <div class="step-indicator" data-step="5">
+                    <i class="fa-solid fa-file-pdf"></i>
+                    <span class="step-label">Report</span>
+                </div>
+            </div>
+        </div>
+
+        <!-- MAIN VIEWS -->
+
+        <!-- Step 1: Login / Signup -->
+        <div class="view active" id="view-login">
+            <div class="card login-card">
+                <div class="card-header">
+                    <h2 class="card-title">Welcome Back</h2>
+                    <p class="card-subtitle">Sign in to access your AI health dashboard</p>
+                </div>
+                <form id="login-form">
+                    <div class="form-group">
+                        <label class="form-label">Email or Username</label>
+                        <input type="text" class="form-control" id="login-email" required placeholder="Enter your email">
+                    </div>
+                    <div class="form-group">
+                        <label class="form-label">Password</label>
+                        <input type="password" class="form-control" id="login-password" required placeholder="••••••••">
+                    </div>
+                    <button type="submit" class="btn btn-primary btn-block">
+                        <i class="fa-solid fa-right-to-bracket"></i> Login
+                    </button>
+                    <div class="auth-links">
+                        <a href="#" id="forgot-pw">Forgot Password?</a>
+                        <a href="#" id="signup-toggle">Create Account</a>
+                    </div>
+                </form>
+            </div>
+        </div>
+
+        <!-- Step 2: Personal Information Form -->
+        <div class="view" id="view-info">
+            <div class="card">
+                <div class="card-header">
+                    <h2 class="card-title">Personal Information</h2>
+                    <p class="card-subtitle">Help us understand your basic health profile</p>
+                </div>
+                <form id="info-form">
+                    <div class="grid-2">
+                        <div class="form-group">
+                            <label class="form-label">Full Name *</label>
+                            <input type="text" class="form-control" id="info-name" required placeholder="John Doe">
+                        </div>
+                        <div class="form-group">
+                            <label class="form-label">Age *</label>
+                            <input type="number" class="form-control" id="info-age" required min="1" max="120" placeholder="e.g. 35">
+                        </div>
+                        <div class="form-group">
+                            <label class="form-label">Gender *</label>
+                            <select class="form-control" id="info-gender" required>
+                                <option value="">Select Gender</option>
+                                <option value="Male">Male</option>
+                                <option value="Female">Female</option>
+                                <option value="Other">Other</option>
+                            </select>
+                        </div>
+                        <div class="form-group">
+                            <label class="form-label">Blood Group *</label>
+                            <select class="form-control" id="info-blood" required>
+                                <option value="">Select Group</option>
+                                <option value="A+">A+</option>
+                                <option value="A-">A-</option>
+                                <option value="B+">B+</option>
+                                <option value="B-">B-</option>
+                                <option value="O+">O+</option>
+                                <option value="O-">O-</option>
+                                <option value="AB+">AB+</option>
+                                <option value="AB-">AB-</option>
+                            </select>
+                        </div>
+                        <div class="form-group">
+                            <label class="form-label">Weight (kg) - Optional</label>
+                            <input type="number" class="form-control" id="info-weight" placeholder="e.g. 70">
+                        </div>
+                        <div class="form-group">
+                            <label class="form-label">Height (cm) - Optional</label>
+                            <input type="number" class="form-control" id="info-height" placeholder="e.g. 175">
+                        </div>
+                    </div>
+                    <div class="form-group">
+                        <label class="form-label">Existing Medical Conditions (Optional)</label>
+                        <textarea class="form-control" id="info-conditions" placeholder="Diabetes, Hypertension, Asthma, etc."></textarea>
+                    </div>
+                    <div style="display: flex; justify-content: flex-end; margin-top: 1rem;">
+                        <button type="submit" class="btn btn-primary">
+                            Next Step <i class="fa-solid fa-arrow-right"></i>
+                        </button>
+                    </div>
+                </form>
+            </div>
+        </div>
+
+        <!-- Step 3: Symptom Selection -->
+        <div class="view" id="view-symptoms">
+            <div class="card">
+                <div class="card-header">
+                    <h2 class="card-title">Symptom Assessment</h2>
+                    <p class="card-subtitle">Select all symptoms you are currently experiencing</p>
+                </div>
+                
+                <div class="search-box">
+                    <i class="fa-solid fa-magnifying-glass"></i>
+                    <input type="text" class="form-control" id="symptom-search" placeholder="Search for symptoms...">
+                </div>
+
+                <div id="symptoms-container">
+                    <!-- Dynamic Content via JS -->
+                </div>
+
+                <div style="display: flex; justify-content: space-between; margin-top: 2rem;">
+                    <button type="button" class="btn btn-outline" onclick="navigate(1)">
+                        <i class="fa-solid fa-arrow-left"></i> Back
+                    </button>
+                    <button type="button" class="btn btn-primary" id="predict-btn">
+                        Predict Disease <i class="fa-solid fa-wand-magic-sparkles"></i>
+                    </button>
+                </div>
+            </div>
+        </div>
+
+        <!-- Step 4: Disease Result -->
+        <div class="view" id="view-result">
+            <div class="card">
+                <div class="result-header">
+                    <span class="badge badge-high" id="result-severity-badge">High Severity</span>
+                    <h2 class="card-title" style="margin-top: 1rem; font-size: 2rem;" id="result-disease-name">Predicted Disease</h2>
+                </div>
+
+                <div class="risk-meter-container">
+                    <div class="risk-meter" id="risk-meter-ui">
+                        <span class="risk-value" id="result-risk-score">0%</span>
+                        <span class="risk-label">Risk Score</span>
+                    </div>
+                </div>
+
+                <div style="background: var(--background); padding: 1.5rem; border-radius: var(--radius-md); margin-bottom: 2rem;">
+                    <h3 style="font-size: 1.125rem; margin-bottom: 1rem; display: flex; align-items: center; gap: 0.5rem;">
+                        <i class="fa-solid fa-shield-halved" style="color: var(--primary);"></i> Recommended Precautions
+                    </h3>
+                    <ul class="precautions-list" id="result-precautions">
+                        <!-- Dynamic via JS -->
+                    </ul>
+                </div>
+
+                <div style="display: flex; justify-content: space-between;">
+                    <button type="button" class="btn btn-outline" onclick="navigate(2)">
+                        <i class="fa-solid fa-arrow-left"></i> Edit Symptoms
+                    </button>
+                    <button type="button" class="btn btn-primary" onclick="navigate(4)">
+                        View Doctor & OPD <i class="fa-solid fa-arrow-right"></i>
+                    </button>
+                </div>
+            </div>
+        </div>
+
+        <!-- Step 5: Doctor & OPD -->
+        <div class="view" id="view-opd">
+            <div class="card">
+                <div class="card-header">
+                    <h2 class="card-title">Medical Recommendation</h2>
+                    <p class="card-subtitle">Based on your assessment, here is the suggested medical path</p>
+                </div>
+
+                <h3 style="font-size: 1rem; color: var(--text-muted); margin-bottom: 0.75rem; text-transform: uppercase; letter-spacing: 0.05em;">Recommended Specialist</h3>
+                <div class="doctor-card">
+                    <div class="doctor-avatar">
+                        <i class="fa-solid fa-user-doctor"></i>
+                    </div>
+                    <div class="doctor-info">
+                        <h3 id="opd-specialist">General Physician</h3>
+                        <p id="opd-department">Department of General Medicine</p>
+                        <span class="badge" style="background: var(--surface); color: var(--primary); border: 1px solid var(--primary-light);">Consultation Highly Advised</span>
+                    </div>
+                </div>
+
+                <h3 style="font-size: 1rem; color: var(--text-muted); margin-top: 2rem; margin-bottom: 1rem; text-transform: uppercase; letter-spacing: 0.05em;">Next Steps Guide</h3>
+                <div class="steps-guide">
+                    <div class="step-item">
+                        <h4>Book Appointment</h4>
+                        <p>Schedule a visit with the recommended specialist department immediately.</p>
+                    </div>
+                    <div class="step-item">
+                        <h4>Carry Diagnostics</h4>
+                        <p>If you have any previous medical records or test reports, take them along.</p>
+                    </div>
+                    <div class="step-item">
+                        <h4>Follow Precautions</h4>
+                        <p>Strictly adhere to the basic precautions outlined in the previous step until consultation.</p>
+                    </div>
+                </div>
+
+                <div style="display: flex; justify-content: space-between; margin-top: 2rem;">
+                    <button type="button" class="btn btn-outline" onclick="navigate(3)">
+                        <i class="fa-solid fa-arrow-left"></i> Back to Result
+                    </button>
+                    <button type="button" class="btn btn-primary" onclick="navigate(5)">
+                        Generate Report <i class="fa-solid fa-file-contract"></i>
+                    </button>
+                </div>
+            </div>
+        </div>
+
+        <!-- Step 6: PDF Report -->
+        <div class="view" id="view-report">
+            <div class="card">
+                <div class="card-header">
+                    <i class="fa-solid fa-file-medical" style="font-size: 3rem; color: var(--primary); margin-bottom: 1rem;"></i>
+                    <h2 class="card-title">Final Health Report</h2>
+                    <p class="card-subtitle">Review your summary before printing or downloading</p>
+                </div>
+
+                <div class="card" style="box-shadow: none; border: 1px solid var(--border); background: var(--background);">
+                    <div class="summary-grid">
+                        <div class="summary-item">
+                            <span class="summary-label">Patient Name</span>
+                            <span class="summary-value" id="summary-name">-</span>
+                        </div>
+                        <div class="summary-item">
+                            <span class="summary-label">Age / Gender</span>
+                            <span class="summary-value" id="summary-age-gender">-</span>
+                        </div>
+                        <div class="summary-item">
+                            <span class="summary-label">Symptoms Identified</span>
+                            <span class="summary-value" id="summary-symptoms" style="color: var(--danger);">-</span>
+                        </div>
+                        <div class="summary-item">
+                            <span class="summary-label">Predicted Condition</span>
+                            <span class="summary-value" id="summary-disease" style="font-weight: 700;">-</span>
+                        </div>
+                        <div class="summary-item">
+                            <span class="summary-label">Severity & Risk</span>
+                            <span class="summary-value" id="summary-risk">-</span>
+                        </div>
+                        <div class="summary-item">
+                            <span class="summary-label">Recommended OPD</span>
+                            <span class="summary-value" id="summary-opd">-</span>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="action-buttons">
+                    <button type="button" class="btn btn-outline" onclick="window.print()">
+                        <i class="fa-solid fa-print"></i> Print Report
+                    </button>
+                    <button type="button" class="btn btn-primary" onclick="downloadPDF()">
+                        <i class="fa-solid fa-download"></i> Download PDF
+                    </button>
+                    <button type="button" class="btn btn-outline" onclick="resetApp()" style="margin-left: auto;">
+                        Start Over
+                    </button>
+                </div>
+            </div>
+        </div>
+
+    </div>
+
+    <!-- Loader -->
+    <div class="loader-overlay" id="loader">
+        <div class="spinner"></div>
+        <h3 style="color: var(--text-main); margin-top: 1rem;">Analyzing Symptoms...</h3>
+        <p style="color: var(--text-muted); font-size: 0.875rem;">AI is computing risk score & mapping diseases.</p>
+    </div>
+
+    <script>
+        // --- State Management ---
+        const state = {
+            currentStep: 0, // 0 = login, 1 = info, 2 = symptoms, 3 = result, 4 = opd, 5 = report
+            user: { username: '' },
+            info: {},
+            symptoms: [],
+            result: {}
+        };
+
+        // --- Mock Database ---
+        const symptomDB = {
+            'Fever & General': ['High Fever', 'Mild Fever', 'Chills', 'Fatigue', 'Sweating', 'Weakness'],
+            'Respiratory': ['Dry Cough', 'Wet Cough', 'Shortness of Breath', 'Sore Throat', 'Runny Nose', 'Chest Congestion'],
+            'Digestive': ['Nausea', 'Vomiting', 'Diarrhea', 'Stomach Pain', 'Loss of Appetite', 'Acid Reflux'],
+            'Skin & Allergy': ['Rash', 'Itching', 'Redness', 'Swelling', 'Hives'],
+            'Pain & Neuro': ['Headache', 'Joint Pain', 'Muscle Ache', 'Chest Pain', 'Dizziness']
+        };
+
+        const diseaseRules = [
+            { disease: 'COVID-19 / Viral Pneumonia', triggers: ['Shortness of Breath', 'Dry Cough', 'High Fever'], specialist: 'Pulmonologist', dept: 'Respiratory Medicine', precautions: ['Isolate immediately', 'Monitor Oxygen levels', 'Wear N95 Mask'] },
+            { disease: 'Severe Dengue / Malaria', triggers: ['High Fever', 'Joint Pain', 'Chills', 'Fatigue'], specialist: 'Infectious Disease Specialist', dept: 'Internal Medicine', precautions: ['Stay hydrated', 'Take adequate rest', 'Monitor platelet count'] },
+            { disease: 'Gastroenteritis (Food Poisoning)', triggers: ['Vomiting', 'Diarrhea', 'Stomach Pain'], specialist: 'Gastroenterologist', dept: 'Gastroenterology', precautions: ['Drink ORS frequently', 'Eat bland diet', 'Avoid dairy'] },
+            { disease: 'Migraine / Neurological Issue', triggers: ['Headache', 'Nausea', 'Dizziness'], specialist: 'Neurologist', dept: 'Neurology', precautions: ['Rest in a dark room', 'Stay hydrated', 'Avoid loud noises'] },
+            { disease: 'Cardiac Event (URGENT)', triggers: ['Chest Pain', 'Shortness of Breath', 'Sweating'], specialist: 'Cardiologist', dept: 'Cardiology (Emergency)', precautions: ['Seek immediate emergency help', 'Do not drive yourself', 'Take aspirin if advised previously'] }
+        ];
+
+        // --- DOM Elements ---
+        const views = document.querySelectorAll('.view');
+        const progressContainer = document.getElementById('progress-container');
+        const indicators = document.querySelectorAll('.step-indicator');
+        const progressLine = document.getElementById('progress-line');
+
+        // --- Initialization ---
+        function init() {
+            renderSymptoms();
+            
+            // Event Listeners
+            document.getElementById('login-form').addEventListener('submit', handleLogin);
+            document.getElementById('info-form').addEventListener('submit', handleInfoSubmit);
+            document.getElementById('symptom-search').addEventListener('input', filterSymptoms);
+            document.getElementById('predict-btn').addEventListener('click', runPrediction);
+        }
+
+        // --- Navigation Logic ---
+        function navigate(stepIndex) {
+            views.forEach(v => v.classList.remove('active'));
+            state.currentStep = stepIndex;
+            
+            // Map stepIndex to DOM id
+            const viewIds = ['login', 'info', 'symptoms', 'result', 'opd', 'report'];
+            document.getElementById(`view-${viewIds[stepIndex]}`).classList.add('active');
+
+            // Handle Progress Bar
+            if (stepIndex === 0) {
+                progressContainer.classList.remove('active');
+            } else {
+                progressContainer.classList.add('active');
+                updateProgress(stepIndex);
+            }
+
+            // Populate specific views
+            if (stepIndex === 5) populateReport();
+        }
+
+        function updateProgress(step) {
+            // Steps are 1-based in HTML
+            indicators.forEach(ind => {
+                const indStep = parseInt(ind.getAttribute('data-step'));
+                ind.classList.remove('active', 'completed');
+                if (indStep < step) ind.classList.add('completed');
+                if (indStep === step) ind.classList.add('active');
+            });
+            
+            const totalSteps = indicators.length - 1;
+            const progressPercentage = ((step - 1) / totalSteps) * 100;
+            progressLine.style.width = `${progressPercentage}%`;
+        }
+
+        // --- Handlers ---
+        function handleLogin(e) {
+            e.preventDefault();
+            const email = document.getElementById('login-email').value;
+            state.user.username = email.split('@')[0];
+            document.getElementById('user-profile').style.display = 'flex';
+            document.getElementById('header-username').innerText = state.user.username;
+            navigate(1);
+        }
+
+        function handleInfoSubmit(e) {
+            e.preventDefault();
+            state.info = {
+                name: document.getElementById('info-name').value,
+                age: document.getElementById('info-age').value,
+                gender: document.getElementById('info-gender').value,
+                blood: document.getElementById('info-blood').value,
+                weight: document.getElementById('info-weight').value,
+                height: document.getElementById('info-height').value,
+                conditions: document.getElementById('info-conditions').value
+            };
+            navigate(2);
+        }
+
+        // --- Symptoms Logic ---
+        function renderSymptoms() {
+            const container = document.getElementById('symptoms-container');
+            container.innerHTML = '';
+
+            for (const [category, symList] of Object.entries(symptomDB)) {
+                const sec = document.createElement('div');
+                sec.className = 'category-section';
+                sec.innerHTML = `<h3 class="category-title"><i class="fa-solid fa-tag" style="color: var(--primary);"></i> ${category}</h3>`;
+                
+                const chipsDiv = document.createElement('div');
+                chipsDiv.className = 'chips-container';
+
+                symList.forEach(sym => {
+                    const chip = document.createElement('div');
+                    chip.className = 'chip';
+                    chip.textContent = sym;
+                    chip.onclick = () => toggleSymptom(chip, sym);
+                    chipsDiv.appendChild(chip);
+                });
+
+                sec.appendChild(chipsDiv);
+                container.appendChild(sec);
+            }
+        }
+
+        function toggleSymptom(element, symptom) {
+            element.classList.toggle('selected');
+            if (element.classList.contains('selected')) {
+                state.symptoms.push(symptom);
+            } else {
+                state.symptoms = state.symptoms.filter(s => s !== symptom);
+            }
+            
+            // Enable/disable predict btn
+            const btn = document.getElementById('predict-btn');
+            if (state.symptoms.length > 0) {
+                btn.style.opacity = '1';
+                btn.style.pointerEvents = 'auto';
+            } else {
+                btn.style.opacity = '0.5';
+                btn.style.pointerEvents = 'none';
+            }
+        }
+
+        function filterSymptoms(e) {
+            const term = e.target.value.toLowerCase();
+            document.querySelectorAll('.chip').forEach(chip => {
+                if (chip.textContent.toLowerCase().includes(term)) {
+                    chip.style.display = 'inline-flex';
+                } else {
+                    chip.style.display = 'none';
+                }
+            });
+        }
+
+        // --- Prediction Engine (Mock) ---
+        function runPrediction() {
+            if (state.symptoms.length === 0) return alert("Please select at least one symptom.");
+
+            const loader = document.getElementById('loader');
+            loader.classList.add('active');
+
+            setTimeout(() => {
+                calculateResult();
+                loader.classList.remove('active');
+                renderResultUI();
+                navigate(3);
+            }, 1500); // Simulate API call delay
+        }
+
+        function calculateResult() {
+            let matchedRule = null;
+            let maxMatch = 0;
+
+            // Find best matching disease
+            diseaseRules.forEach(rule => {
+                const matches = rule.triggers.filter(t => state.symptoms.includes(t)).length;
+                if (matches > maxMatch) {
+                    maxMatch = matches;
+                    matchedRule = rule;
+                }
+            });
+
+            // Default fallback
+            if (!matchedRule) {
+                matchedRule = {
+                    disease: 'General Viral Infection / Undiagnosed',
+                    specialist: 'General Physician',
+                    dept: 'General Medicine',
+                    precautions: ['Rest and Hydrate', 'Monitor temperature', 'Consult doctor if symptoms persist']
+                };
+            }
+
+            // Calculate Risk (mock logic)
+            let riskBase = state.symptoms.length * 12 + Math.floor(Math.random() * 20);
+            if (state.symptoms.includes('Chest Pain') || state.symptoms.includes('Shortness of Breath')) {
+                riskBase = Math.max(riskBase, 85);
+            }
+            riskBase = Math.min(riskBase, 98);
+
+            let severity = 'Low';
+            let colorVar = '--success';
+            let badgeClass = 'badge-low';
+            
+            if (riskBase > 75) { severity = 'High'; colorVar = '--danger'; badgeClass = 'badge-high'; }
+            else if (riskBase > 40) { severity = 'Moderate'; colorVar = '--warning'; badgeClass = 'badge-moderate'; }
+
+            state.result = {
+                disease: matchedRule.disease,
+                riskScore: riskBase,
+                severity: severity,
+                colorVar: colorVar,
+                badgeClass: badgeClass,
+                specialist: matchedRule.specialist,
+                department: matchedRule.dept,
+                precautions: matchedRule.precautions
+            };
+        }
+
+        function renderResultUI() {
+            // Update Result Step
+            document.getElementById('result-disease-name').innerText = state.result.disease;
+            document.getElementById('result-risk-score').innerText = `${state.result.riskScore}%`;
+            
+            const badge = document.getElementById('result-severity-badge');
+            badge.className = `badge ${state.result.badgeClass}`;
+            badge.innerText = `${state.result.severity} Severity`;
+
+            const meter = document.getElementById('risk-meter-ui');
+            meter.style.background = `conic-gradient(var(${state.result.colorVar}) ${state.result.riskScore}%, var(--border) 0)`;
+            document.querySelector('.risk-value').style.color = `var(${state.result.colorVar})`;
+
+            const preList = document.getElementById('result-precautions');
+            preList.innerHTML = '';
+            state.result.precautions.forEach(p => {
+                preList.innerHTML += `<li><i class="fa-solid fa-circle-check"></i> ${p}</li>`;
+            });
+
+            // Update OPD Step
+            document.getElementById('opd-specialist').innerText = state.result.specialist;
+            document.getElementById('opd-department').innerText = `Department of ${state.result.department}`;
+        }
+
+        function populateReport() {
+            document.getElementById('summary-name').innerText = state.info.name;
+            document.getElementById('summary-age-gender').innerText = `${state.info.age} Yrs / ${state.info.gender}`;
+            document.getElementById('summary-symptoms').innerText = state.symptoms.join(', ');
+            document.getElementById('summary-disease').innerText = state.result.disease;
+            document.getElementById('summary-risk').innerText = `${state.result.severity} (${state.result.riskScore}%)`;
+            document.getElementById('summary-opd').innerText = state.result.specialist;
+        }
+
+        // --- PDF Generation via jsPDF ---
+        function downloadPDF() {
+            const { jsPDF } = window.jspdf;
+            const doc = new jsPDF();
+
+            // Styling variables
+            const margin = 20;
+            let y = margin;
+
+            // Header
+            doc.setFont("helvetica", "bold");
+            doc.setFontSize(22);
+            doc.setTextColor(29, 78, 216); // Primary blue
+            doc.text("curaAI Health Report", margin, y);
+            doc.setFont("helvetica", "normal");
+            doc.setFontSize(10);
+            doc.setTextColor(100, 116, 139);
+            y += 8;
+            doc.text(`Generated on: ${new Date().toLocaleString()}`, margin, y);
+
+            doc.setDrawColor(226, 232, 240);
+            y += 5;
+            doc.line(margin, y, 190, y);
+            y += 15;
+
+            // Patient Details
+            doc.setFont("helvetica", "bold");
+            doc.setFontSize(14);
+            doc.setTextColor(15, 23, 42);
+            doc.text("Patient Information", margin, y);
+            
+            y += 8;
+            doc.setFont("helvetica", "normal");
+            doc.setFontSize(12);
+            doc.text(`Name: ${state.info.name}`, margin, y);
+            y += 6;
+            doc.text(`Age/Gender: ${state.info.age} / ${state.info.gender}`, margin, y);
+            y += 6;
+            doc.text(`Blood Group: ${state.info.blood || 'N/A'}`, margin, y);
+            
+            y += 15;
+
+            // Analysis
+            doc.setFont("helvetica", "bold");
+            doc.setFontSize(14);
+            doc.text("AI Assessment", margin, y);
+            
+            y += 8;
+            doc.setFont("helvetica", "bold");
+            doc.setFontSize(12);
+            doc.text("Reported Symptoms:", margin, y);
+            doc.setFont("helvetica", "normal");
+            
+            // Wrap symptoms text
+            const splitSymptoms = doc.splitTextToSize(state.symptoms.join(', '), 170);
+            y += 6;
+            doc.text(splitSymptoms, margin, y);
+            y += (splitSymptoms.length * 6) + 5;
+
+            doc.setFont("helvetica", "bold");
+            doc.text(`Predicted Condition: ${state.result.disease}`, margin, y);
+            y += 6;
+            
+            doc.text(`Risk Score: ${state.result.riskScore}% (${state.result.severity} Severity)`, margin, y);
+            
+            y += 15;
+
+            // Recommendations
+            doc.setFont("helvetica", "bold");
+            doc.setFontSize(14);
+            doc.text("Medical Recommendation", margin, y);
+            
+            y += 8;
+            doc.setFont("helvetica", "normal");
+            doc.setFontSize(12);
+            doc.text(`Recommended Specialist: ${state.result.specialist}`, margin, y);
+            y += 6;
+            doc.text(`Department: ${state.result.department}`, margin, y);
+
+            y += 15;
+            doc.setFont("helvetica", "italic");
+            doc.setFontSize(10);
+            doc.setTextColor(100, 116, 139);
+            const disclaimer = "Disclaimer: This report is generated by an AI tool for informational purposes only. It is not a substitute for professional medical advice, diagnosis, or treatment. Always seek the advice of your physician.";
+            const splitDisclaimer = doc.splitTextToSize(disclaimer, 170);
+            doc.text(splitDisclaimer, margin, y);
+
+            doc.save(`curaAI_Report_${state.info.name.replace(/\s+/g, '_')}.pdf`);
+        }
+
+        function resetApp() {
+            state.symptoms = [];
+            state.result = {};
+            document.querySelectorAll('.chip.selected').forEach(c => c.classList.remove('selected'));
+            document.getElementById('info-form').reset();
+            document.getElementById('predict-btn').style.opacity = '0.5';
+            document.getElementById('predict-btn').style.pointerEvents = 'none';
+            navigate(1);
+        }
+
+        // Init App on load
+        window.onload = init;
+    </script>
+</body>
+</html>
